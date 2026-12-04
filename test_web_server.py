@@ -39,6 +39,7 @@ def test_cases_endpoint_returns_catalog_data_and_query_filters(monkeypatch):
         return _dashboard_payload()
 
     monkeypatch.setattr(web_server.databricks_data, "load_dashboard_data", fake_load_dashboard_data)
+    monkeypatch.setattr(web_server.ai_review_store, "load_reviews", lambda: {})
     response = web_server.web_app.test_client().get(
         "/api/cases?page=2&search=chair&review_status=PENDING&case_type=DAMAGE"
     )
@@ -66,6 +67,7 @@ def test_refresh_requeries_catalog_and_reports_freshness(monkeypatch):
         return _dashboard_payload()
 
     monkeypatch.setattr(web_server.databricks_data, "load_dashboard_data", fake_load_dashboard_data)
+    monkeypatch.setattr(web_server.ai_review_store, "load_reviews", lambda: {})
     response = web_server.web_app.test_client().post(
         "/api/refresh?page=0", headers={"Origin": "http://localhost"}
     )
@@ -101,3 +103,143 @@ def test_refresh_rejects_cross_origin_requests():
         "/api/refresh", headers={"Origin": "https://untrusted.example"}
     )
     assert response.status_code == 403
+
+
+def test_ai_review_evaluates_pending_case_and_saves_result(monkeypatch):
+    source_case = {
+        "case_id": "MCS-0001",
+        "order_id": "MR-0001",
+        "review_status": "PENDING",
+        "customer_question": "When will my delivery arrive?",
+        "case_type": "DELIVERY",
+        "issue_type": "LATE_DELIVERY",
+        "issue_details": "Delivery is late.",
+        "evidence_status": "VERIFIED",
+        "product": "Jacket",
+    }
+    result = {
+        "draft_reply": "Please confirm the delivery date.",
+        "evidence_refs": ["P2", "P4"],
+        "missing_information": ["delivery_date"],
+        "review_status": "NEEDS_INFORMATION",
+    }
+    review = {
+        **result,
+        "case_id": "MCS-0001",
+        "model": "test-model",
+        "evaluated_at": "2026-12-04T12:00:00Z",
+        "source_fingerprint": "fingerprint",
+    }
+    calls = {}
+    monkeypatch.setattr(
+        web_server.databricks_data,
+        "load_case_for_ai_review",
+        lambda _case_id: source_case.copy(),
+    )
+    monkeypatch.setattr(
+        web_server.case_drafting,
+        "configured_model_settings",
+        lambda: ("https://workspace.example", "token", "test-model"),
+    )
+    monkeypatch.setattr(web_server.case_drafting, "load_policy", lambda: "P2. Date required\nP4. Human review")
+
+    def fake_get_model_result(facts, policy, host, token, model):
+        calls["facts"] = facts
+        calls["policy"] = policy
+        calls["model"] = model
+        assert host == "https://workspace.example"
+        assert token == "token"
+        return result
+
+    monkeypatch.setattr(
+        web_server.case_drafting, "get_model_result", fake_get_model_result
+    )
+    def fake_save_review(case_id, saved_result, model, fingerprint):
+        calls.update(
+            saved_case_id=case_id,
+            saved_result=saved_result,
+            saved_model=model,
+            fingerprint=fingerprint,
+        )
+        return review
+
+    monkeypatch.setattr(web_server.ai_review_store, "save_review", fake_save_review)
+
+    response = web_server.web_app.test_client().post(
+        "/api/cases/MCS-0001/ai-review",
+        headers={"Origin": "http://localhost"},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["ai_review"] == review
+    assert calls["saved_case_id"] == "MCS-0001"
+    assert calls["saved_result"] == result
+    assert calls["saved_model"] == "test-model"
+    assert "review_status" not in calls["facts"]
+    assert calls["fingerprint"]
+
+
+def test_cases_endpoint_includes_locally_saved_ai_review(monkeypatch):
+    review = {
+        "case_id": "MCS-0001",
+        "draft_reply": "Please confirm the delivery date.",
+        "evidence_refs": ["P2"],
+        "missing_information": ["delivery_date"],
+        "review_status": "NEEDS_INFORMATION",
+        "model": "test-model",
+        "evaluated_at": "2026-12-04T12:00:00+00:00",
+        "source_fingerprint": "fingerprint",
+    }
+    monkeypatch.setattr(
+        web_server.databricks_data,
+        "load_dashboard_data",
+        lambda **_kwargs: _dashboard_payload(),
+    )
+    monkeypatch.setattr(
+        web_server.ai_review_store,
+        "load_reviews",
+        lambda: {"MCS-0001": review},
+    )
+
+    response = web_server.web_app.test_client().get("/api/cases")
+
+    assert response.status_code == 200
+    case = response.get_json()["cases"][0]
+    assert case["ai_draft_reply"] == review["draft_reply"]
+    assert case["ai_evidence_refs"] == ["P2"]
+    assert case["ai_review_status"] == "NEEDS_INFORMATION"
+
+
+def test_ai_review_rejects_non_pending_case_without_model_call(monkeypatch):
+    monkeypatch.setattr(
+        web_server.databricks_data,
+        "load_case_for_ai_review",
+        lambda _case_id: {"case_id": "MCS-0001", "review_status": "APPROVED"},
+    )
+    monkeypatch.setattr(
+        web_server.case_drafting,
+        "get_model_result",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("model must not run")),
+    )
+
+    response = web_server.web_app.test_client().post(
+        "/api/cases/MCS-0001/ai-review",
+        headers={"Origin": "http://localhost"},
+    )
+
+    assert response.status_code == 409
+    assert "Only pending" in response.get_json()["error"]
+
+
+def test_model_403_error_identifies_missing_gateway_scope():
+    class FakeAPIError(Exception):
+        status_code = 403
+        request_id = None
+
+        def __str__(self):
+            return "Permission denied [ReqId: d24ec06c-ab6c-40e9-8495-eabe1797d032]"
+
+    message = web_server._model_api_error_message(FakeAPIError())
+
+    assert "ai-gateway scope" in message
+    assert "d24ec06c-ab6c-40e9-8495-eabe1797d032" in message

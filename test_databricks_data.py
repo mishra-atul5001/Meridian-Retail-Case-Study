@@ -24,9 +24,14 @@ def test_load_dashboard_data_uses_parameterized_filters_and_joined_tables(monkey
         if "COUNT(*) OVER() AS filtered_total" in statement:
             assert "LEFT JOIN" in statement
             assert "human_reviews" in statement
+            assert "ai_review_support_cases" not in statement
             assert "issue_records" in statement
             assert "orders" in statement
-            return [{"case_id": "MCS-1", "review_status": "PENDING", "filtered_total": 7}]
+            return [{
+                "case_id": "MCS-1",
+                "review_status": "PENDING",
+                "filtered_total": 7,
+            }]
         if "SELECT review_status, COUNT(*) AS case_count" in statement:
             return [
                 {"review_status": "PENDING", "case_count": 6},
@@ -58,7 +63,6 @@ def test_load_dashboard_data_uses_parameterized_filters_and_joined_tables(monkey
     assert payload["source"] == "meridian_retail_uc.case_study"
     assert payload["freshness"]["stale"] is False
     assert payload["validation_rules"][0]["rule_id"] == "VR-001"
-
     case_query, params = calls[0]
     assert "1=1" not in case_query
     assert "%%' or 1=1 --%" == next(p["value"] for p in params if p["name"] == "search")

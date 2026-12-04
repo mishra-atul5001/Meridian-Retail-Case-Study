@@ -6,6 +6,9 @@ const state = {
   page: 0,
   pageSize: 50,
   filteredTotal: 0,
+  aiEvaluatingCaseId: null,
+  aiReviewMessageCaseId: null,
+  aiReviewMessage: "",
 };
 
 const rowsElement = document.getElementById("caseRows");
@@ -297,6 +300,53 @@ function openCaseDetails() {
   heading.append(headingText, closeButton);
   detailsContent.append(heading);
 
+  if (record.review_status === "PENDING") {
+    const isEvaluating = state.aiEvaluatingCaseId === record.case_id;
+    const hasReview = Boolean(record.ai_review_status);
+    const evaluateButton = makeElement(
+      "button",
+      "ai-review-button",
+      isEvaluating
+        ? "⏳ Evaluating…"
+        : hasReview
+          ? "🤖 Re-evaluate with AI"
+          : "🤖 Evaluate with AI",
+    );
+    evaluateButton.type = "button";
+    evaluateButton.disabled = isEvaluating;
+    evaluateButton.addEventListener("click", () => evaluateCase(record.case_id));
+    detailsContent.append(evaluateButton);
+
+    if (state.aiReviewMessageCaseId === record.case_id && state.aiReviewMessage) {
+      detailsContent.append(
+        makeElement("p", "ai-review-notice", state.aiReviewMessage),
+      );
+    }
+  }
+
+  if (record.ai_review_status) {
+    const result = makeElement("section", "ai-review-result");
+    addDetailSection(result, "AI review status", statusLabel(record.ai_review_status));
+    addDetailSection(result, "AI draft reply", record.ai_draft_reply);
+    addDetailSection(
+      result,
+      "Policy evidence",
+      record.ai_evidence_refs && record.ai_evidence_refs.length
+        ? record.ai_evidence_refs.join(", ")
+        : "None",
+    );
+    addDetailSection(
+      result,
+      "Missing information",
+      record.ai_missing_information && record.ai_missing_information.length
+        ? record.ai_missing_information.join(", ")
+        : "None",
+    );
+    addDetailSection(result, "Model", record.ai_model);
+    addDetailSection(result, "Evaluated at", dateLabel(record.ai_evaluated_at, true));
+    detailsContent.append(result);
+  }
+
   const facts = makeElement("div", "detail-facts");
   for (const [label, value] of [
     ["Case type", statusLabel(record.case_type)],
@@ -325,6 +375,44 @@ function openCaseDetails() {
   addDetailSection(detailsContent, "Human review reason", record.decision_reason);
   detailsEmpty.hidden = true;
   detailsContent.hidden = false;
+}
+
+async function evaluateCase(caseId) {
+  state.aiEvaluatingCaseId = caseId;
+  state.aiReviewMessageCaseId = caseId;
+  state.aiReviewMessage = "Running the configured model and saving the review…";
+  if (state.selectedCaseId === caseId) openCaseDetails();
+
+  try {
+    const response = await fetch(
+      `/api/cases/${encodeURIComponent(caseId)}/ai-review`,
+      { method: "POST" },
+    );
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "AI evaluation failed.");
+    if (payload.case_id !== caseId || !payload.ai_review) {
+      throw new Error("The AI review response was incomplete.");
+    }
+
+    const record = state.cases.find((item) => item.case_id === caseId);
+    if (record) {
+      record.ai_review_status = payload.ai_review.review_status;
+      record.ai_draft_reply = payload.ai_review.draft_reply;
+      record.ai_evidence_refs = payload.ai_review.evidence_refs;
+      record.ai_missing_information = payload.ai_review.missing_information;
+      record.ai_model = payload.ai_review.model;
+      record.ai_evaluated_at = payload.ai_review.evaluated_at;
+      record.ai_source_fingerprint = payload.ai_review.source_fingerprint;
+    }
+    state.aiReviewMessage = "AI evaluation saved. A human must review the draft.";
+    showNotice(state.aiReviewMessage);
+  } catch (error) {
+    state.aiReviewMessage = error.message;
+    showNotice(error.message, true);
+  } finally {
+    state.aiEvaluatingCaseId = null;
+    if (state.selectedCaseId === caseId) openCaseDetails();
+  }
 }
 
 function closeCaseDetails() {

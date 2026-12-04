@@ -1,4 +1,4 @@
-"""Read-only data access for the Meridian Retail Unity Catalog dashboard."""
+"""Databricks data access for the Meridian Retail case dashboard."""
 
 import json
 import os
@@ -19,6 +19,10 @@ STATEMENT_TIMEOUT_SECONDS = 60
 
 class DatabricksDataError(RuntimeError):
     """A safe, user-facing Databricks SQL API error."""
+
+
+class CaseNotFoundError(RuntimeError):
+    """A requested support case does not exist."""
 
 
 def _setting(name: str, default: str | None = None) -> str | None:
@@ -126,6 +130,35 @@ def _table(name: str, catalog: str, schema: str) -> str:
     return f"`{catalog}`.`{schema}`.`{name}`"
 
 
+def load_case_for_ai_review(case_id: str) -> dict:
+    """Load one support case and its linked facts for a pending-case AI review."""
+    _, _, _, catalog, schema = _connection_settings()
+    support_cases = _table("support_cases", catalog, schema)
+    issue_records = _table("issue_records", catalog, schema)
+    orders = _table("orders", catalog, schema)
+    rows = _execute_statement(
+        f"""
+        SELECT
+            c.case_id, c.order_id, c.received_at, c.customer_question,
+            c.case_type, c.review_status,
+            i.issue_type, i.issue_details, i.reported_delivery_date,
+            i.evidence_status, o.product, o.order_date, o.delivery_date,
+            o.payment_status
+        FROM {support_cases} c
+        LEFT JOIN {issue_records} i ON i.case_id = c.case_id
+        LEFT JOIN {orders} o ON o.order_id = c.order_id
+        WHERE c.case_id = :case_id
+        LIMIT 2
+        """,
+        [{"name": "case_id", "value": case_id, "type": "STRING"}],
+    )
+    if not rows:
+        raise CaseNotFoundError(f"Case {case_id} was not found.")
+    if len(rows) != 1:
+        raise DatabricksDataError("Case facts are not unique for AI evaluation.")
+    return rows[0]
+
+
 def load_dashboard_data(
     *,
     limit: int = 50,
@@ -209,7 +242,6 @@ def load_dashboard_data(
     """
     rows = _execute_statement(case_query, parameters)
     filtered_total = int(rows[0].pop("filtered_total")) if rows else 0
-
     status_rows = _execute_statement(
         f"SELECT review_status, COUNT(*) AS case_count FROM {support_cases} "
         "GROUP BY review_status"

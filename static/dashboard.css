@@ -195,6 +195,11 @@ tbody tr.selected { background: #f2f5ff; }
 .detail-heading h3 { color: #25334b; font: 700 13px "Segoe UI", Arial, sans-serif; margin: 0 0 3px; }
 .detail-heading span { color: #929dad; font-size: 9px; }
 .detail-close { background: transparent; border: 0; color: #8290a3; font-size: 17px; line-height: 1; padding: 0 2px; }
+.ai-review-button { background: #edf2ff; border: 1px solid #dbe4ff; border-radius: 6px; color: #3f5fb7; font-size: 10px; font-weight: 700; margin: 12px 0 0; min-height: 34px; width: 100%; }
+.ai-review-button:hover:not(:disabled) { background: #e3eaff; }
+.ai-review-button:disabled { cursor: progress; opacity: .65; }
+.ai-review-notice { color: #68778e; font-size: 9px; line-height: 1.5; margin: 7px 0 0; }
+.ai-review-result { border-bottom: 1px solid #edf0f5; margin-bottom: 12px; padding-bottom: 12px; }
 .detail-label { color: #9aa4b2; font-size: 8px; font-weight: 700; letter-spacing: .6px; margin: 13px 0 5px; text-transform: uppercase; }
 .detail-value { color: #526078; font-size: 10px; line-height: 1.55; margin: 0; overflow-wrap: anywhere; }
 .detail-facts { display: grid; gap: 7px; grid-template-columns: 1fr 1fr; }
