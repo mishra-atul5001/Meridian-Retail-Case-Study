@@ -36,3 +36,15 @@ def test_setup_writes_to_project_only_path(tmp_path):
         "APP_DATABRICKS_TOKEN": "another-secret",
         "APP_DATABRICKS_MODEL": "test-model",
     }
+
+
+def test_setup_can_save_sql_warehouse_id(tmp_path):
+    env_path = tmp_path / ".env"
+    setup_env.write_project_env(
+        "https://demo.example.com",
+        "another-secret",
+        "test-model",
+        env_path,
+        warehouse_id="warehouse-123",
+    )
+    assert dotenv_values(env_path)["APP_DATABRICKS_SQL_WAREHOUSE_ID"] == "warehouse-123"
