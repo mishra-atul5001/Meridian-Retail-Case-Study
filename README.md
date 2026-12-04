@@ -20,9 +20,9 @@ The dashboard reads `APP_DATABRICKS_HOST`, `APP_DATABRICKS_TOKEN`, and `APP_DATA
 python web_server.py
 ```
 
-Open `http://127.0.0.1:8000` in your browser. The server binds to localhost only. **Refresh cases** rereads the catalog tables. Search, filters, and pagination run against Databricks; the summary shows full-table status counts. The page also displays active validation rules and flags extracts older than 24 hours (rule VR-008). The read path uses the Databricks SQL Statement Execution API and does not require the separate Unity Catalog metadata API scope.
+Open `http://127.0.0.1:8000` in your browser. The server binds to localhost only. **Refresh cases** rereads the catalog tables. Case-type and review-status filters and pagination run against Databricks; the summary shows full-table status counts. The page also displays active validation rules and flags extracts older than 24 hours (rule VR-008). The read path uses the Databricks SQL Statement Execution API and does not require the separate Unity Catalog metadata API scope.
 
-The dashboard's chat panel is a UI scaffold only. It does not send chat messages to a model until a chat model is selected and connected.
+The top-bar assistant launcher opens the dashboard's chat panel. It remains a UI scaffold and does not send messages to a model until a chat model is selected and connected.
 
 ## CLI and classroom modes
 

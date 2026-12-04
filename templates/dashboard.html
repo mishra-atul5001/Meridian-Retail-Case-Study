@@ -27,11 +27,33 @@
     <main class="main-content" id="overview">
       <header class="topbar">
         <div class="breadcrumbs">Operations <span>/</span> Case overview</div>
-        <label class="search-box">
-          <span aria-hidden="true">⌕</span>
-          <input id="searchInput" type="search" placeholder="Search case or order" aria-label="Search cases">
-          <kbd>Ctrl K</kbd>
-        </label>
+        <section class="chat-dock" aria-label="Ask the operations assistant">
+          <div class="chat-window" id="chatWindow" role="dialog" aria-modal="false" aria-labelledby="chatTitle" hidden>
+            <header class="chat-header">
+              <div class="chat-avatar">✦</div>
+              <div><strong id="chatTitle">Operations assistant</strong><span>Model connection pending</span></div>
+              <button class="icon-button" id="closeChat" type="button" aria-label="Close chat">×</button>
+            </header>
+            <div class="chat-messages" id="chatMessages" aria-live="polite">
+              <div class="chat-message assistant-message">
+                <span class="message-avatar">✦</span>
+                <p>I can help with the case queue once a chat model is configured. Case processing is available through <b>Refresh cases</b>.</p>
+              </div>
+            </div>
+            <form class="chat-form" id="chatForm">
+              <label class="sr-only" for="chatInput">Message the operations assistant</label>
+              <textarea id="chatInput" rows="1" maxlength="4000" placeholder="Ask about your cases…" required></textarea>
+              <button class="send-button" type="submit" aria-label="Send message">↑</button>
+            </form>
+            <p class="chat-footnote">Chat model not configured · Messages are not sent to an AI yet</p>
+          </div>
+          <div class="chat-launcher">
+            <span class="launcher-icon">✦</span>
+            <label class="sr-only" for="chatLauncherInput">Ask me anything</label>
+            <input id="chatLauncherInput" type="text" placeholder="Ask me anything…" autocomplete="off">
+            <button class="launcher-open" id="openChat" type="button">Open assistant <span>↗</span></button>
+          </div>
+        </section>
         <div class="profile-chip"><span class="profile-avatar">OE</span><span>Operations engineer</span></div>
       </header>
 
@@ -149,34 +171,6 @@
       </section>
     </main>
   </div>
-
-  <section class="chat-dock" aria-label="Ask the operations assistant">
-    <div class="chat-window" id="chatWindow" role="dialog" aria-modal="false" aria-labelledby="chatTitle" hidden>
-      <header class="chat-header">
-        <div class="chat-avatar">✦</div>
-        <div><strong id="chatTitle">Operations assistant</strong><span>Model connection pending</span></div>
-        <button class="icon-button" id="closeChat" type="button" aria-label="Close chat">×</button>
-      </header>
-      <div class="chat-messages" id="chatMessages" aria-live="polite">
-        <div class="chat-message assistant-message">
-          <span class="message-avatar">✦</span>
-          <p>I can help with the case queue once a chat model is configured. Case processing is available through <b>Refresh cases</b>.</p>
-        </div>
-      </div>
-      <form class="chat-form" id="chatForm">
-        <label class="sr-only" for="chatInput">Message the operations assistant</label>
-        <textarea id="chatInput" rows="1" maxlength="4000" placeholder="Ask about your cases…" required></textarea>
-        <button class="send-button" type="submit" aria-label="Send message">↑</button>
-      </form>
-      <p class="chat-footnote">Chat model not configured · Messages are not sent to an AI yet</p>
-    </section>
-    <div class="chat-launcher">
-      <span class="launcher-icon">✦</span>
-      <label class="sr-only" for="chatLauncherInput">Ask me anything</label>
-      <input id="chatLauncherInput" type="text" placeholder="Ask me anything…" autocomplete="off">
-      <button class="launcher-open" id="openChat" type="button">Open assistant <span>↗</span></button>
-    </div>
-  </section>
 
   <script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
 </body>

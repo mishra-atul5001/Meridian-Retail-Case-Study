@@ -1,13 +1,11 @@
 const state = {
   cases: [],
   selectedCaseId: null,
-  search: "",
   caseType: "",
   reviewStatus: "",
   page: 0,
   pageSize: 50,
   filteredTotal: 0,
-  searchTimer: null,
 };
 
 const rowsElement = document.getElementById("caseRows");
@@ -56,7 +54,6 @@ function dateLabel(value, includeTime = false) {
 function queryUrl() {
   const query = new URLSearchParams({
     page: String(state.page),
-    search: state.search,
     case_type: state.caseType,
     review_status: state.reviewStatus,
   });
@@ -245,7 +242,6 @@ async function refreshCases() {
   try {
     const response = await fetch(`/api/refresh?${new URLSearchParams({
       page: "0",
-      search: state.search,
       case_type: state.caseType,
       review_status: state.reviewStatus,
     })}`, { method: "POST" });
@@ -270,10 +266,12 @@ async function refreshCases() {
 }
 
 function selectCase(caseId) {
+  const detailsAreOpen = !detailsContent.hidden;
   state.selectedCaseId = caseId;
   viewDetailsButton.disabled = false;
   document.getElementById("selectionNote").textContent = `${caseId} selected`;
   renderRows();
+  if (detailsAreOpen) openCaseDetails();
 }
 
 function addDetailSection(container, label, value) {
@@ -376,12 +374,6 @@ async function sendChatMessage(event) {
 }
 
 document.getElementById("refreshButton").addEventListener("click", refreshCases);
-document.getElementById("searchInput").addEventListener("input", (event) => {
-  state.search = event.target.value.trim();
-  state.page = 0;
-  clearTimeout(state.searchTimer);
-  state.searchTimer = setTimeout(loadCases, 250);
-});
 document.getElementById("typeFilter").addEventListener("change", (event) => {
   state.caseType = event.target.value;
   state.page = 0;
@@ -436,10 +428,6 @@ chatInput.addEventListener("keydown", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") chatWindow.hidden = true;
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-    event.preventDefault();
-    document.getElementById("searchInput").focus();
-  }
 });
 
 loadCases();
