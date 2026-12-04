@@ -13,6 +13,7 @@ from flask import Flask, jsonify, render_template, request
 import app as case_drafting
 import ai_review_store
 import databricks_data
+import genie_client
 
 web_app = Flask(__name__)
 _refresh_lock = Lock()
@@ -258,25 +259,31 @@ def evaluate_case(case_id: str):
 
 
 @web_app.post("/api/chat")
-def chat_not_configured():
+def chat():
+    if not _is_local_same_origin_request():
+        return (
+            jsonify({"error": "Chat requests must come from this local dashboard."}),
+            403,
+        )
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or not isinstance(payload.get("message"), str):
         return jsonify({"error": "A message is required."}), 400
-    if not payload["message"].strip():
+    message = payload["message"].strip()
+    if not message:
         return jsonify({"error": "A message is required."}), 400
-    if len(payload["message"]) > 4000:
+    if len(message) > 4000:
         return jsonify({"error": "Messages must be 4,000 characters or fewer."}), 413
-    return (
-        jsonify(
-            {
-                "error": (
-                    "Chat is not connected yet. Choose the assistant model before "
-                    "sending messages."
-                )
-            }
-        ),
-        503,
-    )
+    conversation_id = payload.get("conversation_id")
+    if conversation_id is not None and (
+        not isinstance(conversation_id, str)
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", conversation_id)
+    ):
+        return jsonify({"error": "Invalid Genie conversation ID."}), 400
+    try:
+        response = genie_client.send_message(message, conversation_id)
+    except genie_client.GenieAPIError as exc:
+        return jsonify({"error": str(exc)}), 502
+    return jsonify(response)
 
 
 if __name__ == "__main__":

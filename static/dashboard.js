@@ -19,6 +19,7 @@ const pageNotice = document.getElementById("pageNotice");
 const chatWindow = document.getElementById("chatWindow");
 const chatInput = document.getElementById("chatInput");
 const chatLauncherInput = document.getElementById("chatLauncherInput");
+let chatConversationId = null;
 
 function makeElement(tag, className, text) {
   const element = document.createElement(tag);
@@ -441,21 +442,26 @@ async function sendChatMessage(event) {
   if (!message) return;
   addChatMessage(message, "user");
   chatInput.value = "";
-  const pending = addChatMessage("Connecting…", "assistant");
+  const pending = addChatMessage("Checking with Genie…", "assistant");
   pending.querySelector("p").classList.add("typing-dots");
   document.querySelector(".send-button").disabled = true;
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({
+        message,
+        conversation_id: chatConversationId,
+      }),
     });
     const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Genie could not answer.");
+    chatConversationId = payload.conversation_id || chatConversationId;
     pending.querySelector("p").classList.remove("typing-dots");
-    pending.querySelector("p").textContent = payload.error || "Chat is not configured.";
-  } catch (_error) {
+    pending.querySelector("p").textContent = payload.answer || "Genie returned an empty response.";
+  } catch (error) {
     pending.querySelector("p").classList.remove("typing-dots");
-    pending.querySelector("p").textContent = "Could not reach the local chat service. Your message was not sent to an AI.";
+    pending.querySelector("p").textContent = error.message || "Could not reach the Genie service.";
   } finally {
     document.querySelector(".send-button").disabled = false;
   }

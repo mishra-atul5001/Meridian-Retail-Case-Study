@@ -229,17 +229,18 @@ tbody tr.selected { background: #f2f5ff; }
 .icon-button { background: transparent; border: 0; color: #8895a7; font-size: 19px; margin-left: auto; }
 .chat-messages { display: flex; flex: 1; flex-direction: column; gap: 12px; overflow-y: auto; padding: 14px; }
 .chat-message { align-items: flex-start; display: flex; gap: 7px; max-width: 92%; }
-.chat-message p { border-radius: 3px 9px 9px; font-size: 10px; line-height: 1.55; margin: 0; padding: 9px 10px; }
-.assistant-message p { background: #f2f5fa; color: #56647a; }
+.chat-message p { border-radius: 3px 9px 9px; font-size: 10px; line-height: 1.55; margin: 0; overflow-wrap: anywhere; padding: 9px 10px; white-space: pre-wrap; }
+.assistant-message p { background: #e7f2ff; border: 1px solid #bdd8ff; color: #173a68; }
 .user-message { align-self: flex-end; flex-direction: row-reverse; }
-.user-message p { background: #eaf0ff; border-radius: 9px 3px 9px 9px; color: #425b9a; overflow-wrap: anywhere; }
+.user-message p { background: #2548b8; border-radius: 9px 3px 9px 9px; color: #fff; overflow-wrap: anywhere; }
 .message-avatar { height: 22px; width: 22px; }
 .chat-form { align-items: flex-end; border: 1px solid #e3e8f0; border-radius: 8px; display: flex; gap: 7px; margin: 0 12px; padding: 6px; }
 .chat-form textarea { border: 0; color: #3f4d63; flex: 1; font-size: 10px; max-height: 75px; outline: 0; padding: 5px; resize: none; }
 .chat-form textarea::placeholder { color: #a0a9b5; }
 .send-button { background: #5275df; border: 0; border-radius: 6px; color: white; font-size: 14px; height: 27px; width: 29px; }
 .send-button:disabled { opacity: .45; }
-.chat-footnote { color: #9ba5b3; font-size: 8px; margin: 7px 13px 10px; text-align: center; }
+.chat-footnote { color: #69758a; font-size: 8px; margin: 7px 13px 10px; text-align: center; }
+.chat-footnote a { color: #2548b8; font-weight: 700; }
 .typing-dots { color: #7c8bab; letter-spacing: 2px; }
 .sr-only { clip: rect(0, 0, 0, 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 
