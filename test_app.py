@@ -132,6 +132,10 @@ def test_all_required_input_and_output_files_exist():
         "demo_outputs.json",
         "test_app.py",
         "test_setup_env.py",
+        "databricks_data.py",
+        "web_server.py",
+        "test_databricks_data.py",
+        "test_web_server.py",
     }
     assert expected.issubset({path.name for path in PROJECT_DIR.iterdir()})
     cases = json.loads((PROJECT_DIR / "cases.json").read_text(encoding="utf-8"))

@@ -1,0 +1,445 @@
+const state = {
+  cases: [],
+  selectedCaseId: null,
+  search: "",
+  caseType: "",
+  reviewStatus: "",
+  page: 0,
+  pageSize: 50,
+  filteredTotal: 0,
+  searchTimer: null,
+};
+
+const rowsElement = document.getElementById("caseRows");
+const detailsEmpty = document.getElementById("detailsEmpty");
+const detailsContent = document.getElementById("detailsContent");
+const viewDetailsButton = document.getElementById("viewDetailsButton");
+const pageNotice = document.getElementById("pageNotice");
+const chatWindow = document.getElementById("chatWindow");
+const chatInput = document.getElementById("chatInput");
+const chatLauncherInput = document.getElementById("chatLauncherInput");
+
+function makeElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function addCell(row, content) {
+  const cell = document.createElement("td");
+  if (content instanceof Node) cell.append(content);
+  else cell.textContent = content;
+  row.append(cell);
+  return cell;
+}
+
+function statusLabel(status) {
+  if (!status) return "Not recorded";
+  return status.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function statusBadge(status) {
+  const normalized = String(status || "unknown").toLowerCase().replace(/_/g, "-");
+  return makeElement("span", `badge badge-${normalized}`, statusLabel(status));
+}
+
+function dateLabel(value, includeTime = false) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString([], includeTime
+    ? { dateStyle: "medium", timeStyle: "short" }
+    : { dateStyle: "medium" });
+}
+
+function queryUrl() {
+  const query = new URLSearchParams({
+    page: String(state.page),
+    search: state.search,
+    case_type: state.caseType,
+    review_status: state.reviewStatus,
+  });
+  return `/api/cases?${query.toString()}`;
+}
+
+function renderRows() {
+  rowsElement.replaceChildren();
+  document.getElementById("emptyQueue").hidden = state.cases.length > 0;
+  if (!state.cases.length) {
+    const row = document.createElement("tr");
+    const cell = makeElement("td", "table-empty", "No cases match these filters.");
+    cell.colSpan = 6;
+    row.append(cell);
+    rowsElement.append(row);
+    return;
+  }
+
+  for (const record of state.cases) {
+    const row = document.createElement("tr");
+    row.dataset.caseId = record.case_id;
+    if (record.case_id === state.selectedCaseId) row.classList.add("selected");
+
+    const caseCell = document.createElement("td");
+    const caseButton = makeElement("button", "case-link", record.case_id);
+    caseButton.type = "button";
+    caseButton.dataset.selectCase = record.case_id;
+    caseCell.append(
+      caseButton,
+      makeElement("span", "order-id", record.order_id || "No order ID"),
+    );
+    row.append(caseCell);
+
+    const typeCell = document.createElement("td");
+    typeCell.append(
+      makeElement("span", "product-name", statusLabel(record.case_type)),
+      makeElement("span", "issue-name", record.product || "Product not linked"),
+    );
+    row.append(typeCell);
+
+    const issueCell = document.createElement("td");
+    issueCell.append(
+      makeElement("span", "product-name", statusLabel(record.issue_type)),
+      statusBadge(record.evidence_status),
+    );
+    row.append(issueCell);
+
+    addCell(row, dateLabel(record.received_at, true));
+    addCell(row, statusBadge(record.review_status));
+
+    const reviewCell = document.createElement("td");
+    if (record.review_id) {
+      reviewCell.append(
+        statusBadge(record.decision),
+        makeElement(
+          "span",
+          "order-id",
+          `${record.reviewer_role || "Reviewer"} · ${dateLabel(record.reviewed_at, true)}`,
+        ),
+      );
+    } else {
+      reviewCell.textContent = "No review yet";
+    }
+    row.append(reviewCell);
+    rowsElement.append(row);
+  }
+}
+
+function renderSummary(summary) {
+  const statuses = summary.review_statuses || {};
+  document.getElementById("activeCount").textContent = Number(summary.total || 0).toLocaleString();
+  document.getElementById("openCount").textContent = Number(statuses.PENDING || 0).toLocaleString();
+  document.getElementById("needsInfoCount").textContent = Number(statuses.APPROVED || 0).toLocaleString();
+  document.getElementById("blockedCount").textContent = Number(statuses.REJECTED || 0).toLocaleString();
+  document.getElementById("queueTotal").textContent = Number(summary.total || 0).toLocaleString();
+
+  const typeFilter = document.getElementById("typeFilter");
+  const selectedType = typeFilter.value;
+  typeFilter.replaceChildren(new Option("All types", ""));
+  for (const item of summary.case_types || []) {
+    typeFilter.add(new Option(`${statusLabel(item.case_type)} (${Number(item.count).toLocaleString()})`, item.case_type));
+  }
+  typeFilter.value = selectedType;
+}
+
+function renderSource(payload) {
+  document.getElementById("dataSourceLabel").textContent = `Unity Catalog · ${payload.source}`;
+  const freshness = payload.freshness || {};
+  const banner = document.querySelector(".source-banner");
+  const indicator = document.getElementById("sourceIndicator");
+  banner.classList.toggle("stale", Boolean(freshness.stale));
+  indicator.classList.toggle("stale", Boolean(freshness.stale));
+  if (freshness.latest_extract) {
+    const latest = dateLabel(freshness.latest_extract, true);
+    const staleText = freshness.stale
+      ? `Stale extract · latest ${latest} · check validation rule VR-008`
+      : `Latest extract ${latest}`;
+    document.getElementById("freshnessLabel").textContent = staleText;
+  } else {
+    document.getElementById("freshnessLabel").textContent = "No extract timestamp is available.";
+  }
+
+  const rules = payload.validation_rules || [];
+  document.getElementById("ruleCount").textContent = String(rules.length);
+  const ruleList = document.getElementById("ruleList");
+  ruleList.replaceChildren();
+  for (const rule of rules) {
+    const item = document.createElement("li");
+    item.append(
+      makeElement("strong", "", `${rule.rule_id} · ${rule.rule_type}`),
+      document.createTextNode(`${rule.condition_text} · Route: ${rule.failure_route}`),
+    );
+    ruleList.append(item);
+  }
+}
+
+function renderPagination(payload) {
+  const pagination = payload.pagination || {};
+  state.pageSize = Number(pagination.limit || 50);
+  state.filteredTotal = Number(pagination.filtered_total || 0);
+  const start = state.filteredTotal ? Number(pagination.offset || 0) + 1 : 0;
+  const end = Math.min(Number(pagination.offset || 0) + state.cases.length, state.filteredTotal);
+  document.getElementById("pageSummary").textContent =
+    `Showing ${start.toLocaleString()}–${end.toLocaleString()} of ${state.filteredTotal.toLocaleString()} matching cases`;
+  document.getElementById("previousPage").disabled = state.page === 0;
+  document.getElementById("nextPage").disabled = end >= state.filteredTotal;
+}
+
+function setCases(payload) {
+  state.cases = payload.cases || [];
+  state.page = Number(payload.page || 0);
+  renderSummary(payload.summary || {});
+  renderSource(payload);
+  renderRows();
+  renderPagination(payload);
+
+  if (payload.last_refreshed) {
+    document.getElementById("lastRefreshed").textContent =
+      `Last refreshed ${new Date(payload.last_refreshed).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  }
+
+  if (state.selectedCaseId) {
+    const selected = state.cases.find((record) => record.case_id === state.selectedCaseId);
+    if (selected) {
+      if (!detailsContent.hidden) openCaseDetails();
+    } else {
+      state.selectedCaseId = null;
+      viewDetailsButton.disabled = true;
+      document.getElementById("selectionNote").textContent = "Select a row for case and review details";
+      detailsContent.hidden = true;
+      detailsEmpty.hidden = false;
+    }
+  }
+}
+
+function showNotice(message, isError = false) {
+  pageNotice.textContent = message;
+  pageNotice.classList.toggle("error", isError);
+}
+
+async function loadCases() {
+  try {
+    const response = await fetch(queryUrl());
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Could not load cases.");
+    setCases(payload);
+    showNotice("");
+  } catch (error) {
+    showNotice(error.message, true);
+    rowsElement.replaceChildren();
+    const row = document.createElement("tr");
+    const cell = makeElement("td", "table-empty", error.message);
+    cell.colSpan = 6;
+    row.append(cell);
+    rowsElement.append(row);
+  }
+}
+
+async function refreshCases() {
+  const button = document.getElementById("refreshButton");
+  const label = document.getElementById("refreshLabel");
+  button.disabled = true;
+  button.classList.add("is-refreshing");
+  label.textContent = "Refreshing…";
+  showNotice("Refreshing the case and review tables from Databricks.");
+  try {
+    const response = await fetch(`/api/refresh?${new URLSearchParams({
+      page: "0",
+      search: state.search,
+      case_type: state.caseType,
+      review_status: state.reviewStatus,
+    })}`, { method: "POST" });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Could not refresh the catalog tables.");
+    state.page = 0;
+    setCases(payload);
+    const stale = payload.freshness && payload.freshness.stale;
+    showNotice(
+      stale
+        ? "Refresh complete, but the latest source extract is older than 24 hours (validation rule VR-008)."
+        : "Refresh complete. Cases, issues, orders, and latest human reviews are current.",
+      Boolean(stale),
+    );
+  } catch (error) {
+    showNotice(error.message, true);
+  } finally {
+    button.disabled = false;
+    button.classList.remove("is-refreshing");
+    label.textContent = "Refresh cases";
+  }
+}
+
+function selectCase(caseId) {
+  state.selectedCaseId = caseId;
+  viewDetailsButton.disabled = false;
+  document.getElementById("selectionNote").textContent = `${caseId} selected`;
+  renderRows();
+}
+
+function addDetailSection(container, label, value) {
+  container.append(makeElement("p", "detail-label", label));
+  container.append(makeElement("p", "detail-value", value || "Not recorded"));
+}
+
+function openCaseDetails() {
+  const record = state.cases.find((item) => item.case_id === state.selectedCaseId);
+  if (!record) return;
+  detailsContent.replaceChildren();
+
+  const heading = makeElement("div", "detail-heading");
+  const headingText = document.createElement("div");
+  headingText.append(
+    makeElement("h3", "", record.case_id),
+    makeElement("span", "", record.order_id || "No order linked"),
+  );
+  const closeButton = makeElement("button", "detail-close", "×");
+  closeButton.type = "button";
+  closeButton.setAttribute("aria-label", "Close case details");
+  closeButton.addEventListener("click", closeCaseDetails);
+  heading.append(headingText, closeButton);
+  detailsContent.append(heading);
+
+  const facts = makeElement("div", "detail-facts");
+  for (const [label, value] of [
+    ["Case type", statusLabel(record.case_type)],
+    ["Review status", statusLabel(record.review_status)],
+    ["Received", dateLabel(record.received_at, true)],
+    ["Latest review", record.decision ? statusLabel(record.decision) : "No review yet"],
+    ["Product", record.product],
+    ["Order date", dateLabel(record.order_date)],
+    ["Delivery date", dateLabel(record.delivery_date)],
+    ["Payment status", statusLabel(record.payment_status)],
+    ["Evidence status", statusLabel(record.evidence_status)],
+    ["Reviewer", record.reviewer_role],
+    ["Reviewed at", dateLabel(record.reviewed_at, true)],
+    ["Triggered rule", record.triggered_rule_id],
+  ]) {
+    const fact = makeElement("div", "detail-fact");
+    fact.append(makeElement("small", "", label), makeElement("span", "", value || "Not recorded"));
+    facts.append(fact);
+  }
+  detailsContent.append(facts);
+  addDetailSection(detailsContent, "Issue", record.issue_type);
+  addDetailSection(detailsContent, "Issue details", record.issue_details);
+  addDetailSection(detailsContent, "Customer question", record.customer_question);
+  addDetailSection(detailsContent, "Reported delivery date", dateLabel(record.reported_delivery_date));
+  addDetailSection(detailsContent, "Order delivery date", dateLabel(record.delivery_date));
+  addDetailSection(detailsContent, "Human review reason", record.decision_reason);
+  detailsEmpty.hidden = true;
+  detailsContent.hidden = false;
+}
+
+function closeCaseDetails() {
+  detailsContent.hidden = true;
+  detailsEmpty.hidden = false;
+}
+
+function openChat(prefill = "") {
+  chatWindow.hidden = false;
+  if (prefill) chatInput.value = prefill;
+  chatInput.focus();
+}
+
+function addChatMessage(text, role) {
+  const message = makeElement("div", `chat-message ${role === "user" ? "user-message" : "assistant-message"}`);
+  if (role !== "user") message.append(makeElement("span", "message-avatar", "✦"));
+  message.append(makeElement("p", "", text));
+  document.getElementById("chatMessages").append(message);
+  message.scrollIntoView({ block: "end", behavior: "smooth" });
+  return message;
+}
+
+async function sendChatMessage(event) {
+  event.preventDefault();
+  const message = chatInput.value.trim();
+  if (!message) return;
+  addChatMessage(message, "user");
+  chatInput.value = "";
+  const pending = addChatMessage("Connecting…", "assistant");
+  pending.querySelector("p").classList.add("typing-dots");
+  document.querySelector(".send-button").disabled = true;
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    });
+    const payload = await response.json();
+    pending.querySelector("p").classList.remove("typing-dots");
+    pending.querySelector("p").textContent = payload.error || "Chat is not configured.";
+  } catch (_error) {
+    pending.querySelector("p").classList.remove("typing-dots");
+    pending.querySelector("p").textContent = "Could not reach the local chat service. Your message was not sent to an AI.";
+  } finally {
+    document.querySelector(".send-button").disabled = false;
+  }
+}
+
+document.getElementById("refreshButton").addEventListener("click", refreshCases);
+document.getElementById("searchInput").addEventListener("input", (event) => {
+  state.search = event.target.value.trim();
+  state.page = 0;
+  clearTimeout(state.searchTimer);
+  state.searchTimer = setTimeout(loadCases, 250);
+});
+document.getElementById("typeFilter").addEventListener("change", (event) => {
+  state.caseType = event.target.value;
+  state.page = 0;
+  loadCases();
+});
+document.getElementById("reviewFilter").addEventListener("change", (event) => {
+  state.reviewStatus = event.target.value;
+  state.page = 0;
+  loadCases();
+});
+document.getElementById("previousPage").addEventListener("click", () => {
+  if (state.page > 0) {
+    state.page -= 1;
+    loadCases();
+  }
+});
+document.getElementById("nextPage").addEventListener("click", () => {
+  if ((state.page + 1) * state.pageSize < state.filteredTotal) {
+    state.page += 1;
+    loadCases();
+  }
+});
+rowsElement.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-select-case]");
+  const row = event.target.closest("tr[data-case-id]");
+  if (button) selectCase(button.dataset.selectCase);
+  else if (row) selectCase(row.dataset.caseId);
+});
+viewDetailsButton.addEventListener("click", openCaseDetails);
+document.getElementById("openChat").addEventListener("click", () => openChat(chatLauncherInput.value));
+chatLauncherInput.addEventListener("focus", () => openChat(chatLauncherInput.value));
+chatLauncherInput.addEventListener("input", () => {
+  if (chatWindow.hidden) openChat();
+  chatInput.value = chatLauncherInput.value;
+});
+chatLauncherInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    openChat(chatLauncherInput.value);
+    chatLauncherInput.value = "";
+  }
+});
+document.getElementById("closeChat").addEventListener("click", () => {
+  chatWindow.hidden = true;
+});
+document.getElementById("chatForm").addEventListener("submit", sendChatMessage);
+chatInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    document.getElementById("chatForm").requestSubmit();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") chatWindow.hidden = true;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    document.getElementById("searchInput").focus();
+  }
+});
+
+loadCases();
