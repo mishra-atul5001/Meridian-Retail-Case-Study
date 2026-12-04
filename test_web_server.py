@@ -90,12 +90,50 @@ def test_invalid_filters_are_rejected_before_query(monkeypatch):
     assert "Invalid review status" in response.get_json()["error"]
 
 
-def test_chat_endpoint_explicitly_reports_unconfigured_model():
+def test_chat_endpoint_sends_message_to_genie(monkeypatch):
+    seen = {}
+
+    def fake_send_message(message, conversation_id):
+        seen["message"] = message
+        seen["conversation_id"] = conversation_id
+        return {
+            "answer": "There are 3 pending cases.",
+            "conversation_id": "conversation-123",
+        }
+
+    monkeypatch.setattr(web_server.genie_client, "send_message", fake_send_message)
     response = web_server.web_app.test_client().post(
-        "/api/chat", json={"message": "Summarize the queue"}
+        "/api/chat",
+        json={"message": "  Summarize the queue  ", "conversation_id": None},
+        headers={"Origin": "http://localhost"},
     )
-    assert response.status_code == 503
-    assert "not connected yet" in response.get_json()["error"]
+    assert response.status_code == 200
+    assert response.get_json()["answer"] == "There are 3 pending cases."
+    assert seen == {"message": "Summarize the queue", "conversation_id": None}
+
+
+def test_chat_endpoint_rejects_cross_origin_requests():
+    response = web_server.web_app.test_client().post(
+        "/api/chat",
+        json={"message": "Summarize the queue"},
+        headers={"Origin": "https://untrusted.example"},
+    )
+    assert response.status_code == 403
+
+
+def test_chat_endpoint_rejects_invalid_conversation_id(monkeypatch):
+    monkeypatch.setattr(
+        web_server.genie_client,
+        "send_message",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("Genie must not be called")),
+    )
+    response = web_server.web_app.test_client().post(
+        "/api/chat",
+        json={"message": "Hello", "conversation_id": "../other-space"},
+        headers={"Origin": "http://localhost"},
+    )
+    assert response.status_code == 400
+    assert "Invalid Genie conversation ID" in response.get_json()["error"]
 
 
 def test_refresh_rejects_cross_origin_requests():
