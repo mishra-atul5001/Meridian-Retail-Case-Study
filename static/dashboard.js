@@ -427,10 +427,143 @@ function openChat(prefill = "") {
   chatInput.focus();
 }
 
+function appendInlineMarkdown(parent, text) {
+  const pattern = /\\*\[([^\]]+)\]\((https?:\/\/[^\s)]+)\\*\)|\*\*(.+?)\*\*|`([^`]+)`/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = pattern.exec(text))) {
+    parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+    if (match[2] !== undefined) {
+      const href = match[2].replace(/\\+$/, "");
+      try {
+        const url = new URL(href);
+        if (url.protocol === "http:" || url.protocol === "https:") {
+          const link = makeElement("a", "", match[1]);
+          link.href = url.href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          parent.append(link);
+        } else {
+          parent.append(document.createTextNode(match[0]));
+        }
+      } catch {
+        parent.append(document.createTextNode(match[0]));
+      }
+    } else if (match[3] !== undefined) {
+      parent.append(makeElement("strong", "", match[3]));
+    } else {
+      parent.append(makeElement("code", "", match[4]));
+    }
+    lastIndex = pattern.lastIndex;
+  }
+  parent.append(document.createTextNode(text.slice(lastIndex)));
+}
+
+function markdownTableCells(line) {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+}
+
+function isMarkdownTableDivider(line) {
+  const cells = markdownTableCells(line);
+  return cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
+function renderAssistantMarkdown(container, text) {
+  container.replaceChildren();
+  const lines = String(text).replace(/\r\n?/g, "\n").split("\n");
+  let paragraph = [];
+  let list = null;
+
+  function flushParagraph() {
+    if (!paragraph.length) return;
+    const block = document.createElement("p");
+    appendInlineMarkdown(block, paragraph.join(" "));
+    container.append(block);
+    paragraph = [];
+  }
+
+  function flushList() {
+    list = null;
+  }
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const heading = line.match(/^\s{0,3}(#{1,4})\s+(.+?)\s*#*\s*$/);
+    const listItem = line.match(/^\s*([-*+]|\d+[.)])\s+(.+)$/);
+
+    if (!line.trim()) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+
+    if (heading) {
+      flushParagraph();
+      flushList();
+      const headingElement = document.createElement(heading[1].length <= 2 ? "h3" : "h4");
+      appendInlineMarkdown(headingElement, heading[2]);
+      container.append(headingElement);
+      continue;
+    }
+
+    if (index + 1 < lines.length && isMarkdownTableDivider(lines[index + 1])) {
+      flushParagraph();
+      flushList();
+      const table = makeElement("table", "chat-response-table");
+      const header = document.createElement("thead");
+      const headerRow = document.createElement("tr");
+      for (const cellText of markdownTableCells(line)) {
+        const cell = document.createElement("th");
+        appendInlineMarkdown(cell, cellText);
+        headerRow.append(cell);
+      }
+      header.append(headerRow);
+      table.append(header);
+      const body = document.createElement("tbody");
+      index += 2;
+      while (index < lines.length && lines[index].includes("|")) {
+        const row = document.createElement("tr");
+        for (const cellText of markdownTableCells(lines[index])) {
+          const cell = document.createElement("td");
+          appendInlineMarkdown(cell, cellText);
+          row.append(cell);
+        }
+        body.append(row);
+        index += 1;
+      }
+      table.append(body);
+      container.append(table);
+      index -= 1;
+      continue;
+    }
+
+    if (listItem) {
+      flushParagraph();
+      const listType = /^\d/.test(listItem[1]) ? "ol" : "ul";
+      if (!list || list.tagName.toLowerCase() !== listType) {
+        flushList();
+        list = document.createElement(listType);
+        container.append(list);
+      }
+      const item = document.createElement("li");
+      appendInlineMarkdown(item, listItem[2]);
+      list.append(item);
+      continue;
+    }
+
+    flushList();
+    paragraph.push(line);
+  }
+  flushParagraph();
+}
+
 function addChatMessage(text, role) {
   const message = makeElement("div", `chat-message ${role === "user" ? "user-message" : "assistant-message"}`);
   if (role !== "user") message.append(makeElement("span", "message-avatar", "✦"));
-  message.append(makeElement("p", "", text));
+  const body = makeElement(role === "user" ? "p" : "div", "message-body");
+  if (role === "user") body.textContent = text;
+  else renderAssistantMarkdown(body, text);
+  message.append(body);
   document.getElementById("chatMessages").append(message);
   message.scrollIntoView({ block: "end", behavior: "smooth" });
   return message;
@@ -442,8 +575,17 @@ async function sendChatMessage(event) {
   if (!message) return;
   addChatMessage(message, "user");
   chatInput.value = "";
-  const pending = addChatMessage("Checking with Genie…", "assistant");
-  pending.querySelector("p").classList.add("typing-dots");
+  const pending = addChatMessage("", "assistant");
+  const pendingBody = pending.querySelector(".message-body");
+  pendingBody.classList.add("chat-loading");
+  pendingBody.setAttribute("role", "status");
+  pendingBody.setAttribute("aria-label", "Checking with Genie");
+  for (let index = 0; index < 2; index += 1) {
+    const shimmerLine = makeElement("span", "shimmer-line");
+    shimmerLine.setAttribute("aria-hidden", "true");
+    pendingBody.append(shimmerLine);
+  }
+  pendingBody.lastElementChild.classList.add("short");
   document.querySelector(".send-button").disabled = true;
   try {
     const response = await fetch("/api/chat", {
@@ -457,11 +599,18 @@ async function sendChatMessage(event) {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Genie could not answer.");
     chatConversationId = payload.conversation_id || chatConversationId;
-    pending.querySelector("p").classList.remove("typing-dots");
-    pending.querySelector("p").textContent = payload.answer || "Genie returned an empty response.";
+    pendingBody.classList.remove("chat-loading");
+    pendingBody.removeAttribute("role");
+    pendingBody.removeAttribute("aria-label");
+    renderAssistantMarkdown(
+      pendingBody,
+      payload.answer || "Genie returned an empty response.",
+    );
   } catch (error) {
-    pending.querySelector("p").classList.remove("typing-dots");
-    pending.querySelector("p").textContent = error.message || "Could not reach the Genie service.";
+    pendingBody.classList.remove("chat-loading");
+    pendingBody.removeAttribute("role");
+    pendingBody.removeAttribute("aria-label");
+    pendingBody.textContent = error.message || "Could not reach the Genie service.";
   } finally {
     document.querySelector(".send-button").disabled = false;
   }
