@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>Meridian | Case operations</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Main navigation">
+      <a class="brand" href="/" aria-label="Meridian Retail home">
+        <span class="brand-mark">M</span>
+        <span>meridian<span class="brand-sub">RETAIL OPS</span></span>
+      </a>
+      <div class="nav-label">WORKSPACE</div>
+      <nav>
+        <a class="nav-item active" href="#overview"><span class="nav-icon">▦</span> Overview</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <span class="connection-dot" id="connectionDot"></span>
+        <div><strong id="connectionLabel">Checking connection</strong><small>Databricks pipeline</small></div>
+      </div>
+    </aside>
+
+    <main class="main-content" id="overview">
+      <header class="topbar">
+        <div class="breadcrumbs">Operations <span>/</span> Case overview</div>
+        <section class="chat-dock" aria-label="Ask the operations assistant">
+          <div class="chat-window" id="chatWindow" role="dialog" aria-modal="false" aria-labelledby="chatTitle" hidden>
+            <header class="chat-header">
+              <div class="chat-avatar">✦</div>
+              <div><strong id="chatTitle">Operations insight agent</strong><span>Databricks Genie</span></div>
+              <button class="icon-button" id="closeChat" type="button" aria-label="Close chat">×</button>
+            </header>
+            <div class="chat-messages" id="chatMessages" aria-live="polite">
+              <div class="chat-message assistant-message">
+                <span class="message-avatar">✦</span>
+                <p>Ask me for operational insights across your Meridian support cases, reviews, orders, and validation rules.</p>
+              </div>
+            </div>
+            <form class="chat-form" id="chatForm">
+              <label class="sr-only" for="chatInput">Message the operations assistant</label>
+              <textarea id="chatInput" rows="1" maxlength="4000" placeholder="Ask about your cases…" required></textarea>
+              <button class="send-button" type="submit" aria-label="Send message">↑</button>
+            </form>
+            <p class="chat-footnote">Responses from your Genie agent · <a href="https://dbc-d30019bd-a133.cloud.databricks.com/genie/rooms/01f1efee034c10e0b8139ed2b6dd56d4?o=7474654893718969" target="_blank" rel="noopener noreferrer">Open Genie ↗</a></p>
+          </div>
+          <div class="chat-launcher">
+            <span class="launcher-icon">✦</span>
+            <label class="sr-only" for="chatLauncherInput">Ask me anything</label>
+            <input id="chatLauncherInput" type="text" placeholder="Ask me anything…" autocomplete="off">
+            <button class="launcher-open" id="openChat" type="button">Open assistant <span>↗</span></button>
+          </div>
+        </section>
+        <div class="profile-chip"><span class="profile-avatar">OE</span><span>Operations engineer</span></div>
+      </header>
+
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">WAREHOUSE OPERATIONS</p>
+          <h1>Case overview</h1>
+          <p class="subtitle">Live cases and review activity from your Unity Catalog tables.</p>
+        </div>
+        <div class="heading-meta">
+          <span class="live-indicator" id="sourceIndicator"><i></i> Databricks Catalog</span>
+          <span class="refresh-meta" id="lastRefreshed">Not refreshed yet</span>
+        </div>
+      </section>
+
+      <section class="source-banner" aria-label="Data source and validation">
+        <div>
+          <strong id="dataSourceLabel">Connecting to catalog…</strong>
+          <span id="freshnessLabel">Checking extract freshness</span>
+        </div>
+        <details class="rules-details">
+          <summary><span id="ruleCount">—</span> active validation rules</summary>
+          <ul id="ruleList"></ul>
+        </details>
+      </section>
+
+      <section class="metric-grid" aria-label="Case summary">
+        <article class="metric-card">
+          <div class="metric-top"><span>Total cases</span><span class="metric-icon blue">▤</span></div>
+          <strong id="activeCount">—</strong><small>In the connected case table</small>
+        </article>
+        <article class="metric-card">
+          <div class="metric-top"><span>Pending review</span><span class="metric-icon amber">◷</span></div>
+          <strong id="openCount">—</strong><small>Current status in support_cases</small>
+        </article>
+        <article class="metric-card">
+          <div class="metric-top"><span>Approved</span><span class="metric-icon violet">✓</span></div>
+          <strong id="needsInfoCount">—</strong><small>Current status in support_cases</small>
+        </article>
+        <article class="metric-card">
+          <div class="metric-top"><span>Rejected</span><span class="metric-icon red">!</span></div>
+          <strong id="blockedCount">—</strong><small>Current status in support_cases</small>
+        </article>
+      </section>
+
+      <section class="queue-section" id="case-queue">
+        <div class="queue-heading">
+          <div>
+            <h2>Warehouse case records <span class="queue-total" id="queueTotal">0</span></h2>
+            <p>Joined from support cases, issues, orders, and latest human review.</p>
+          </div>
+          <button class="button button-primary" id="refreshButton" type="button">
+            <span class="refresh-glyph" aria-hidden="true">↻</span>
+            <span id="refreshLabel">Refresh cases</span>
+          </button>
+        </div>
+        <div class="toolbar">
+          <label class="filter-label">Case type
+            <select id="typeFilter" aria-label="Filter by case type">
+              <option value="">All types</option>
+            </select>
+          </label>
+          <label class="filter-label">Review status
+            <select id="reviewFilter" aria-label="Filter by review status">
+              <option value="">All statuses</option>
+              <option value="PENDING">Pending</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+          </label>
+          <span class="toolbar-spacer"></span>
+          <span class="selection-note" id="selectionNote">Select a row for case and review details</span>
+        </div>
+
+        <div class="queue-layout">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">CASE / ORDER</th>
+                  <th scope="col">CASE TYPE / PRODUCT</th>
+                  <th scope="col">ISSUE / EVIDENCE</th>
+                  <th scope="col">RECEIVED</th>
+                  <th scope="col">REVIEW STATUS</th>
+                  <th scope="col">LATEST REVIEW</th>
+                </tr>
+              </thead>
+              <tbody id="caseRows">
+                <tr><td class="table-loading" colspan="6">Loading cases…</td></tr>
+              </tbody>
+            </table>
+            <div class="empty-queue" id="emptyQueue" hidden>No cases match these filters.</div>
+          </div>
+
+          <aside class="details-card" id="detailsCard" aria-label="Selected case details">
+            <div class="details-empty" id="detailsEmpty">
+              <div class="empty-icon">↖</div>
+              <strong>Choose a case</strong>
+              <span>Select a row, then open its facts and next step.</span>
+              <button class="button button-secondary" id="viewDetailsButton" type="button" disabled>
+                View case details
+              </button>
+            </div>
+            <div class="details-content" id="detailsContent" hidden></div>
+          </aside>
+        </div>
+        <div class="pagination-bar">
+          <span id="pageSummary">Loading page…</span>
+          <div>
+            <button class="button button-secondary" id="previousPage" type="button" disabled>Previous</button>
+            <button class="button button-secondary" id="nextPage" type="button" disabled>Next</button>
+          </div>
+        </div>
+        <p class="page-notice" id="pageNotice" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+  </div>
+
+  <script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
+</body>
+</html>
