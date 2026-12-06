@@ -38,6 +38,12 @@ Validated results are stored by `case_id` in the local `ai_review_results.json` 
 
 The harness is the application and controls around the models: it supplies context, limits what each AI path can do, validates outputs, handles failures, and presents results to an operator.
 
+### Implemented architecture
+
+![Implemented Meridian Retail architecture](./architecture/architecture_scrnshot.png)
+
+The implemented architecture connects the operator dashboard to Unity Catalog data, Databricks Genie, and bounded AI evaluation through controlled server-side adapters. Human review remains the decision point, while read-only access, validation, and guarded persistence provide the operational controls.
+
 ### Runtime and data path
 
 - **Flask dashboard:** Binds to localhost and serves the case queue, filters, details panel, AI action, and Genie chat panel.
@@ -92,7 +98,6 @@ The recording uses synthetic cases and a simulated AI response; it does not conn
 ### CLI and tests
 
 The CLI accepts case IDs from `cases.json`:
-
 ```text
 python app.py --case C1
 python app.py --case C2 --offline-demo
