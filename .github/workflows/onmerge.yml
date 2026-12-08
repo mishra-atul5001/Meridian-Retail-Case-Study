@@ -10,9 +10,9 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy production app
+    name: Deploy development app
     runs-on: ubuntu-latest
-    environment: production
+    environment: dev
     env:
       DATABRICKS_HOST: ${{ secrets.APP_DATABRICKS_HOST }}
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
@@ -26,7 +26,7 @@ jobs:
         run: |
           for name in DATABRICKS_HOST DATABRICKS_TOKEN APP_DATABRICKS_TOKEN; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::$name is empty. Configure it in the production environment."
+              echo "::error::$name is empty. Configure it in the development environment."
               exit 1
             fi
           done
