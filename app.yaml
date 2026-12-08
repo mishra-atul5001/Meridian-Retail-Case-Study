@@ -11,6 +11,6 @@ env:
   - name: APP_DATABRICKS_SCHEMA
     value: "case_study"
   - name: APP_DATABRICKS_SQL_WAREHOUSE_ID
-    valueFrom: "88dae51ec9c953fc"
+    valueFrom: sql-warehouse
 health_check:
   path: /health
