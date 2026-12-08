@@ -4,5 +4,13 @@ env:
     value: "https://dbc-d30019bd-a133.cloud.databricks.com"
   - name: APP_DATABRICKS_TOKEN
     valueFrom: model-token
+  - name: APP_DATABRICKS_CATALOG
+    value: "meridian_retail_uc"
+  - name: APP_DATABRICKS_MODEL
+    value: "system.ai.gpt-oss-120b"
+  - name: APP_DATABRICKS_SCHEMA
+    value: "case_study"
+  - name: APP_DATABRICKS_SQL_WAREHOUSE_ID
+    valueFrom: 88dae51ec9c953fc
 health_check:
   path: /health
