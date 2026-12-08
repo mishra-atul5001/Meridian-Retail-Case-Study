@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import os
 import re
 from datetime import datetime
 from threading import Lock
@@ -35,13 +36,9 @@ class AIReviewConfigurationError(RuntimeError):
     """The configured Databricks model credentials are missing."""
 
 
-def _is_local_same_origin_request() -> bool:
-    request_host = request.host.split(":", 1)[0].strip("[]").lower()
+def _is_same_origin_request() -> bool:
     request_origin = request.headers.get("Origin")
-    return (
-        request_host in {"127.0.0.1", "localhost"}
-        and request_origin == request.host_url.rstrip("/")
-    )
+    return request_origin is None or request_origin == request.host_url.rstrip("/")
 
 
 def _ai_facts(case: dict) -> dict:
@@ -193,6 +190,11 @@ def dashboard():
     return render_template("dashboard.html")
 
 
+@web_app.get("/health")
+def health():
+    return jsonify({"status": "ok"})
+
+
 @web_app.get("/api/cases")
 def get_cases():
     try:
@@ -211,9 +213,9 @@ def get_cases():
 @web_app.post("/api/refresh")
 def refresh_cases():
     global _last_refreshed
-    if not _is_local_same_origin_request():
+    if not _is_same_origin_request():
         return (
-            jsonify({"error": "Refresh requests must come from this local dashboard."}),
+            jsonify({"error": "Refresh requests must come from this dashboard."}),
             403,
         )
     try:
@@ -233,9 +235,9 @@ def refresh_cases():
 
 @web_app.post("/api/cases/<case_id>/ai-review")
 def evaluate_case(case_id: str):
-    if not _is_local_same_origin_request():
+    if not _is_same_origin_request():
         return (
-            jsonify({"error": "AI review requests must come from this local dashboard."}),
+            jsonify({"error": "AI review requests must come from this dashboard."}),
             403,
         )
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", case_id):
@@ -260,9 +262,9 @@ def evaluate_case(case_id: str):
 
 @web_app.post("/api/chat")
 def chat():
-    if not _is_local_same_origin_request():
+    if not _is_same_origin_request():
         return (
-            jsonify({"error": "Chat requests must come from this local dashboard."}),
+            jsonify({"error": "Chat requests must come from this dashboard."}),
             403,
         )
     payload = request.get_json(silent=True)
@@ -287,4 +289,9 @@ def chat():
 
 
 if __name__ == "__main__":
-    web_app.run(host="127.0.0.1", port=8000, debug=False, threaded=True)
+    web_app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("DATABRICKS_APP_PORT", "8000")),
+        debug=False,
+        threaded=True,
+    )

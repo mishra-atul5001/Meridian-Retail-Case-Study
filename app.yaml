@@ -1,0 +1,8 @@
+command: ["python", "web_server.py"]
+env:
+  - name: APP_DATABRICKS_HOST
+    value: "https://dbc-d30019bd-a133.cloud.databricks.com"
+  - name: APP_DATABRICKS_TOKEN
+    valueFrom: model-token
+health_check:
+  path: /health
