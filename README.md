@@ -97,7 +97,7 @@ The GitHub Actions workflow in `.github/workflows/onmerge.yml` deploys the app w
 - `DATABRICKS_TOKEN` — deployment identity token with permission to deploy the app and update the secret scope.
 - `APP_DATABRICKS_TOKEN` — a Databricks personal access token with the app's SQL, Genie, and AI Gateway permissions.
 
-Before the first deployment, create the `meridian_app` Databricks secret scope, grant the deployment identity write access, and store/bind `app_databricks_token` as a readable secret resource on the app with resource key `model-token`. The workflow keeps that secret synchronized from GitHub. Keep the SQL warehouse and Genie resources attached to the app; `app.yaml` references the secret resource with `valueFrom` and supplies the explicit web-server command and health check.
+Before the first deployment, create the `meridian_app` Databricks secret scope, grant the deployment identity write access, and store/bind `app_databricks_token` as a readable secret resource on the app with resource key `model-token`. The workflow keeps that secret synchronized from GitHub. GitHub environment variables are available to Actions, not to the running Databricks app; define runtime configuration in `app.yaml`. Keep the SQL warehouse and Genie resources attached to the app; `app.yaml` maps the warehouse resource to `APP_DATABRICKS_SQL_WAREHOUSE_ID`, references the secret resource with `valueFrom`, and supplies the explicit web-server command and health check. If the warehouse resource uses a custom key, use that key in `valueFrom`.
 
 ### Demo
 
