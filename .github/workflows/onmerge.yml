@@ -1,0 +1,59 @@
+name: Deploy Databricks app
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy production app
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      DATABRICKS_HOST: ${{ secrets.APP_DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      APP_DATABRICKS_TOKEN: ${{ secrets.APP_DATABRICKS_TOKEN }}
+    steps:
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Sync model gateway token
+        run: >
+          databricks secrets put-secret meridian_app app_databricks_token
+          --string "$APP_DATABRICKS_TOKEN"
+
+      - name: Check app compute
+        shell: bash
+        run: |
+          app_json="$(databricks apps get meridian-retail-support-agent --output json)"
+          compute_state="$(jq -r '.compute_status.state // empty' <<< "$app_json")"
+          if [[ "$compute_state" != "ACTIVE" ]]; then
+            echo "App compute must be ACTIVE before deployment (state: ${compute_state:-unknown})."
+            exit 1
+          fi
+
+      - name: Deploy app
+        run: databricks apps deploy meridian-retail-support-agent --git-branch main
+
+      - name: Verify app is running
+        shell: bash
+        run: |
+          for attempt in {1..30}; do
+            if app_json="$(databricks apps get meridian-retail-support-agent --output json)"; then
+              app_state="$(jq -r '.app_status.state // empty' <<< "$app_json")"
+              if [[ "$app_state" == "RUNNING" ]]; then
+                echo "App is RUNNING."
+                exit 0
+              fi
+            else
+              app_state="unavailable"
+            fi
+            echo "Waiting for app to reach RUNNING (current state: ${app_state:-unknown}; attempt $attempt/30)."
+            sleep 20
+          done
+          echo "App did not reach RUNNING before the 10-minute timeout."
+          exit 1

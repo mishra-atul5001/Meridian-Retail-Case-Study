@@ -121,6 +121,40 @@ def test_chat_endpoint_rejects_cross_origin_requests():
     assert response.status_code == 403
 
 
+def test_chat_endpoint_allows_same_origin_on_deployed_host(monkeypatch):
+    monkeypatch.setattr(
+        web_server.genie_client,
+        "send_message",
+        lambda message, conversation_id: {
+            "answer": message,
+            "conversation_id": conversation_id,
+        },
+    )
+    origin = "https://meridian-retail-support-agent.databricksapps.com"
+    response = web_server.web_app.test_client().post(
+        "/api/chat",
+        base_url=f"{origin}/",
+        json={"message": "Summarize the queue"},
+        headers={"Origin": origin},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["answer"] == "Summarize the queue"
+
+
+def test_chat_endpoint_allows_requests_without_origin_header(monkeypatch):
+    monkeypatch.setattr(
+        web_server.genie_client,
+        "send_message",
+        lambda message, _conversation_id: {"answer": message},
+    )
+    response = web_server.web_app.test_client().post(
+        "/api/chat", json={"message": "Summarize the queue"}
+    )
+
+    assert response.status_code == 200
+
+
 def test_chat_endpoint_rejects_invalid_conversation_id(monkeypatch):
     monkeypatch.setattr(
         web_server.genie_client,
@@ -281,3 +315,10 @@ def test_model_403_error_identifies_missing_gateway_scope():
 
     assert "ai-gateway scope" in message
     assert "d24ec06c-ab6c-40e9-8495-eabe1797d032" in message
+
+
+def test_health_endpoint_returns_success():
+    response = web_server.web_app.test_client().get("/health")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok"}

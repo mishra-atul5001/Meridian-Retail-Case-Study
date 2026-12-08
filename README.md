@@ -46,7 +46,7 @@ The implemented architecture connects the operator dashboard to Unity Catalog da
 
 ### Runtime and data path
 
-- **Flask dashboard:** Binds to localhost and serves the case queue, filters, details panel, AI action, and Genie chat panel.
+- **Flask dashboard:** Serves the case queue, filters, details panel, AI action, and Genie chat panel. It binds to the platform-provided port on all interfaces when deployed.
 - **Unity Catalog reads:** The dashboard uses the Databricks SQL Statement Execution API to join support cases, issue records, orders, latest human reviews, and validation rules. It keeps human `review_status` distinct from the AI assessment status.
 - **Genie adapter:** `genie_client.py` keeps the Databricks token server-side, uses the configured Genie space, and returns safe errors rather than credentials or raw API responses.
 - **AI review store:** `ai_review_store.py` validates and atomically writes versioned JSON keyed by case ID. The dashboard reads those local results; it does not issue a Databricks `MERGE`.
@@ -56,7 +56,7 @@ The implemented architecture connects the operator dashboard to Unity Catalog da
 
 - AI case evaluation is available only for pending cases and rechecks eligibility and case facts before saving.
 - Model output is schema- and policy-reference-validated; failed or invalid output is surfaced instead of presented as a successful review.
-- Chat requests are same-origin, bounded in length, and sent through the server. Tokens are never sent to the browser.
+- Chat requests are same-origin when an `Origin` header is present, bounded in length, and sent through the server. Tokens are never sent to the browser.
 - Databricks table permissions should remain least-privilege and read-only for this workflow. The app's local JSON result file is not a replacement for production access controls, retention, or audit requirements.
 - The UI displays data freshness and validation rules so operators can interpret results in context.
 - Genie messages are processed asynchronously and shown when complete; the current integration does not stream model tokens.
@@ -88,6 +88,16 @@ python web_server.py
 ```
 
 Open `http://127.0.0.1:8000`. **Refresh cases** rereads the catalog. Select a pending case and choose **Evaluate with AI** to create or refresh its draft. The assistant bar opens the Genie chat panel.
+
+### Databricks deployment
+
+The GitHub Actions workflow in `.github/workflows/onmerge.yml` deploys the app when a commit reaches `main`. Configure a GitHub environment named `production` with these secrets:
+
+- `APP_DATABRICKS_HOST` — workspace URL (also used by the app's `app.yaml`).
+- `DATABRICKS_TOKEN` — deployment identity token with permission to deploy the app and update the secret scope.
+- `APP_DATABRICKS_TOKEN` — a Databricks personal access token with the app's SQL, Genie, and AI Gateway permissions.
+
+Before the first deployment, create the `meridian_app` Databricks secret scope, grant the deployment identity write access, and store/bind `app_databricks_token` as a readable secret resource on the app with resource key `model-token`. The workflow keeps that secret synchronized from GitHub. Keep the SQL warehouse and Genie resources attached to the app; `app.yaml` references the secret resource with `valueFrom` and supplies the explicit web-server command and health check.
 
 ### Demo
 
