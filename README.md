@@ -69,6 +69,8 @@ The implemented architecture connects the operator dashboard to Unity Catalog da
 
 3. I treated model output as a suggestion rather than a decision. I added structured response validation, policy evidence checks, source-fact revalidation, clear error handling, and human review. When the SQL warehouse rejected writes in read-only mode, I adapted the prototype to persist validated AI results in a local JSON file instead of weakening the warehouse's access controls. The Genie assistant extends the same operator-first approach from individual case drafting to broader operational insights.
 
+4. I added an on-merge deployment lifecycle that starts the app for a short five-minute validation/demo window and then stops it to avoid leaving compute running. The next deployment starts it again. This reduces idle compute use, with the explicit trade-off that the app is unavailable between deployments unless an operator starts it manually.
+
 This is an iterative case-study implementation, not a claim of production readiness. In a production deployment I would move local JSON persistence to an approved durable store, establish identity-aware access and audit/retention policies, validate the Genie integration with the final token scopes, and evaluate answer quality with operations users before expanding automation.
 
 ### Setup and run
@@ -91,13 +93,38 @@ Open `http://127.0.0.1:8000`. **Refresh cases** rereads the catalog. Select a pe
 
 ### Databricks deployment
 
-The GitHub Actions workflow in `.github/workflows/onmerge.yml` deploys the app when a commit reaches `main`. Configure a GitHub environment named `production` with these secrets:
+The workflow at `.github/workflows/onmerge.yml` deploys `meridian-retail-support-agent` on every push to `main`, including a pull request merge. It runs in the GitHub Actions environment named `dev`. The workflow installs the Databricks CLI, validates its credentials, syncs the runtime token to a Databricks secret, starts the app if it was stopped, deploys the `main` branch, waits for the app to report `RUNNING`, then stops it five minutes later to limit compute usage. A later deployment starts the app again before deploying.
 
-- `APP_DATABRICKS_HOST` — workspace URL (also used by the app's `app.yaml`).
-- `DATABRICKS_TOKEN` — deployment identity token with permission to deploy the app and update the secret scope.
-- `APP_DATABRICKS_TOKEN` — a Databricks personal access token with the app's SQL, Genie, and AI Gateway permissions.
+**Availability:** The app is intentionally available for only five minutes after each successful deployment, then remains stopped until the next deployment or a manual start from Databricks Apps.
 
-Before the first deployment, create the `meridian_app` Databricks secret scope, grant the deployment identity write access, and store/bind `app_databricks_token` as a readable secret resource on the app with resource key `model-token`. The workflow keeps that secret synchronized from GitHub. GitHub environment variables are available to Actions, not to the running Databricks app; define runtime configuration in `app.yaml`. Keep the SQL warehouse and Genie resources attached to the app; `app.yaml` maps the warehouse resource to `APP_DATABRICKS_SQL_WAREHOUSE_ID`, references the secret resource with `valueFrom`, and supplies the explicit web-server command and health check. If the warehouse resource uses a custom key, use that key in `valueFrom`.
+#### GitHub Actions setup
+
+Create a GitHub environment named `dev` and add these **environment secrets**:
+
+- `APP_DATABRICKS_HOST` — Databricks workspace URL.
+- `DATABRICKS_TOKEN` — deployment identity credential used by the Databricks CLI. It needs the `secrets` API scope, permission to write to the `meridian_app` secret scope, and permission to manage the app.
+- `APP_DATABRICKS_TOKEN` — runtime credential stored for the app. It needs access to the SQL warehouse, Genie, and AI Gateway/model used by the app.
+
+The workflow uses `APP_DATABRICKS_HOST` as the CLI's `DATABRICKS_HOST`. Keep the deployment and runtime credentials separate. If any required secret is empty, the workflow stops before attempting deployment.
+
+#### One-time Databricks setup
+
+1. Create the `meridian_app` secret scope and grant the deployment identity write access.
+2. Store the runtime token under the key `app_databricks_token`.
+3. In the app's **Settings → Resources**, attach that secret with **Can read** permission and resource key `model-token`.
+4. Attach the SQL warehouse resource with **Can use** permission and resource key `sql-warehouse`. Attach the Genie resource and grant the app the permissions it needs.
+
+The `model-token` and `sql-warehouse` resource keys must match the `valueFrom` entries in `app.yaml`. The workflow updates `meridian_app/app_databricks_token` from the GitHub `APP_DATABRICKS_TOKEN` secret on every deployment.
+
+#### App runtime configuration
+
+Databricks Apps does not inherit GitHub Actions environment variables. The running app gets its configuration from `app.yaml` and attached Databricks resources:
+
+- `APP_DATABRICKS_HOST`, catalog, schema, and model are set in `app.yaml`.
+- `APP_DATABRICKS_TOKEN` comes from the `model-token` secret resource.
+- `APP_DATABRICKS_SQL_WAREHOUSE_ID` comes from the attached `sql-warehouse` resource.
+
+The catalog, schema, and model values currently target the development configuration. To change the app's runtime values, update `app.yaml` and deploy again. Local `.env` settings are gitignored and are not deployed.
 
 ### Demo
 
