@@ -21,10 +21,20 @@ jobs:
       - name: Install Databricks CLI
         uses: databricks/setup-cli@main
 
+      - name: Validate deployment credentials
+        shell: bash
+        run: |
+          for name in DATABRICKS_HOST DATABRICKS_TOKEN APP_DATABRICKS_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is empty. Configure it in the production environment."
+              exit 1
+            fi
+          done
+
       - name: Sync model gateway token
         run: >
           databricks secrets put-secret meridian_app app_databricks_token
-          --string "$APP_DATABRICKS_TOKEN"
+          --string-value "$APP_DATABRICKS_TOKEN"
 
       - name: Check app compute
         shell: bash
